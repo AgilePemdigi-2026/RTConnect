@@ -12,7 +12,7 @@ Warga mengajukan surat pengantar secara daring, Ketua RT mengesahkannya dengan s
   <img alt="Dart" src="https://img.shields.io/badge/Dart-0175C2?logo=dart&logoColor=white">
   <img alt="Flask" src="https://img.shields.io/badge/Flask-3.1-000000?logo=flask&logoColor=white">
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-14%2B-336791?logo=postgresql&logoColor=white">
-  <img alt="Gemini" src="https://img.shields.io/badge/LLM-Gemini%20API-8E75B2?logo=googlegemini&logoColor=white">
+  <img alt="Ollama" src="https://img.shields.io/badge/LLM-Ollama%20(lokal)-000000?logo=ollama&logoColor=white">
 </p>
 
 <p>
@@ -142,7 +142,7 @@ RTConnect mengadopsi arsitektur **Client-Server berbasis RESTful API**:
 1. **Presentation Tier (Flutter Client)**: Satu basis kode Dart multi-platform (Android, Web, iOS, Desktop) pada `frontend/lib/`.
 2. **Application Tier (Flask REST API)**: Layanan Python Flask pada `backend/` dengan autentikasi JWT, state machine persuratan, rendering PDF ReportLab, dan RAG TanyaRT.
 3. **Persistence Tier (PostgreSQL / Supabase)**: Database relasional menyimpan profil warga/RT, pengajuan surat, arsip surat resmi, knowledge base, dan notifikasi. Berkas privat disimpan di penyimpanan lokal atau S3 bucket.
-4. **External Services**: Google Gemini API untuk pengisian formulir cerdas (AI Fill), Firebase Cloud Messaging (FCM) untuk push notification, dan WhatsApp Gateway (`wa.me`) untuk eskalasi.
+4. **External Services**: LLM lokal Ollama di server AI kampus (OpenAI-compatible) untuk Asisten AI pengisi formulir dan TanyaRT, Firebase Cloud Messaging (FCM) untuk push notification, dan WhatsApp Gateway (`wa.me`) untuk eskalasi.
 
 ## Local Interface & Invariants
 
@@ -166,14 +166,14 @@ Root repositori menyediakan utilitas proxy pengembangan lokal:
 3. **Integritas Penomoran Surat**: Nomor surat resmi hanya diterbitkan secara unik saat Ketua RT mengambil keputusan "Setuju" (`Disetujui`), menggunakan locking per-transaksi untuk mencegah duplikasi.
 4. **Keamanan Pengesahan Digital**: Pengesahan digital surat mewajibkan verifikasi hash PIN Ketua RT (`RT_SIGNING_PIN_HASH`), dengan proteksi rate limit dan kunci akun sementara setelah 5 kali gagal.
 5. **RAG Scope Guard**: Chatbot TanyaRT di runtime beroperasi secara leksikal deterministik tanpa ketergantungan model ML berat di server produksi; kueri di luar lingkup RT ditolak dengan `LUAR_CAKUPAN` atau dialihkan ke WhatsApp.
-6. **Perlindungan Data Pribadi (PDP)**: NIK dan data rahasia dilindungi; kunci API eksternal (Gemini, Firebase) hanya disimpan di server environment variables.
+6. **Perlindungan Data Pribadi (PDP)**: NIK dan data rahasia dilindungi; kunci API eksternal (LLM, Firebase) hanya disimpan di server environment variables.
 
 ## Global Side Effects
 
 - **Database Relasional**: Operasi baca/tulis pool TCP/TLS pada PostgreSQL / Supabase untuk akun, transaksi pengajuan, sesi obrolan, dan notifikasi.
 - **Penyimpanan Berkas Privat**: Pembuatan berkas PDF resmi, spesimen tanda tangan, avatar pengguna, dan dokumen lampiran di direktori privat lokal `backend/uploads` atau bucket Amazon S3 kompatibel.
 - **Layanan Pihak Ketiga**:
-  - Outbound HTTPS ke Google Gemini API untuk ekstraksi data formulir otomatis.
+  - Outbound HTTP ke server LLM Ollama (OpenAI-compatible) untuk Asisten AI pengisi formulir.
   - Outbound HTTP/2 ke Firebase Cloud Messaging (FCM) untuk pengiriman push notification perangkat warga dan RT.
   - Redirection ke WhatsApp Web/App (`wa.me`) untuk eskalasi pertanyaan warga.
 
@@ -184,7 +184,7 @@ Root repositori menyediakan utilitas proxy pengembangan lokal:
 | Frontend | **Flutter (Dart)** | Satu basis kode untuk Android, iOS, dan web, sesuai target perangkat warga yang beragam. Komponen Material 3 memudahkan target sentuh ≥ 48 dp dan kontras WCAG 2.1 AA. |
 | Backend | **Python Flask 3.1** | Ringan dan mudah dipahami tim. Ekosistem Python kuat untuk integrasi AI, BDD, dan pembuatan PDF. |
 | Database | **PostgreSQL / Supabase** | Data bersifat relasional (warga, pengajuan, surat final, notifikasi). Mendukung transaksi, connection pooling (`psycopg_pool`), dan migrasi SQL terstruktur. |
-| LLM | **Gemini API** | Ekstraksi entitas cerdas dan pengisian data formulir surat secara otomatis (AI Fill). |
+| LLM | **Ollama (qwen3 / mistral)** | LLM lokal untuk Asisten AI pengisi formulir dan TanyaRT; data warga tidak keluar ke layanan pihak ketiga. |
 | Autentikasi | **PyJWT + bcrypt** | Token HS256 berlaku maksimal 24 jam. Password dan PIN pengesahan disimpan sebagai hash bcrypt. |
 | Web Server | **Gunicorn / Werkzeug** | Gunicorn untuk produksi kontainer Docker, Werkzeug untuk pengembangan lokal. |
 
@@ -272,30 +272,150 @@ Skema database PostgreSQL / Supabase ternormalisasi:
 └── README.md                      # Blueprint Hay repositori utama
 ```
 
-## Memulai
+## Instalasi dari Nol (Clean Install)
 
-Prasyarat: Git, Flutter SDK 3.24+, Python 3.10+, Docker / Compose.
+Panduan ini dimulai dari komputer yang belum pernah menjalankan RTConnect.
 
-### Menjalankan Backend (Lokal)
+### 1. Prasyarat
+
+| Perangkat lunak | Versi | Cek dengan |
+|---|---|---|
+| Git | terbaru | `git --version` |
+| Python | 3.10 – 3.12 | `python --version` |
+| Flutter SDK | 3.24+ (Dart 3) | `flutter doctor` |
+| Android Studio + emulator **atau** HP Android (USB debugging aktif) | Android 7.0+ | `flutter devices` |
+| Akun Supabase (gratis) | – | https://supabase.com |
+| (Opsional) Ollama untuk fitur AI lokal | terbaru | `ollama --version` |
+| (Opsional) Docker Desktop | terbaru | `docker --version` |
+
+### 2. Clone repositori
+
+```bash
+git clone https://github.com/AgilePemdigi-2026/RTConnect.git
+cd RTConnect
+```
+
+### 3. Siapkan Supabase (database + penyimpanan berkas)
+
+1. Buat project baru di Supabase, catat **password database**.
+2. Buka **Connect → Session pooler**, salin URI koneksi (`postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`).
+   Jika port 5432 diblokir jaringan (mis. Wi-Fi kampus), ganti dengan port **6543**.
+3. Buka **Storage → S3 Connection**, buat access key, catat *Endpoint*, *Region*, *Access key ID*, dan *Secret access key*.
+
+### 4. Backend (Flask)
+
 ```bash
 cd backend
+python -m venv venv
+# Windows:
+venv\Scripts\activate
+# macOS / Linux:
+source venv/bin/activate
+
 pip install -r requirements.txt
-python -m database.migrate
-python -m database.seed
+```
+
+Salin berkas konfigurasi lalu isi nilainya:
+
+```bash
+# Windows:
+copy .env.example .env
+# macOS / Linux:
+cp .env.example .env
+```
+
+Isian minimal di `backend/.env`:
+
+| Variabel | Isi |
+|---|---|
+| `SUPABASE_DB_URL` | URI dari langkah 3.2 (karakter khusus di password di-encode, mis. `@` → `%40`) |
+| `JWT_SECRET` | string acak panjang: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | dari langkah 3.3 |
+| `LLM_BASE_URL`, `LLM_MODEL` | server Ollama untuk Asisten AI, mis. `http://localhost:11434/v1` dan `qwen2.5:3b-instruct` |
+| `TANYART_LLM_BASE_URL`, `TANYART_LLM_MODEL` | server Ollama untuk chatbot TanyaRT |
+| `RT_WHATSAPP_NUMBER` | nomor WA pengurus RT, format `628xxxxxxxxxx` |
+
+`RT_SIGNING_PIN_HASH` boleh dikosongkan: skrip setup akan mengisinya otomatis (PIN pengesahan default **123456**).
+
+Jalankan setup sekali (membuat tabel, data awal, akun demo, dan bucket storage), lalu jalankan server:
+
+```bash
+python setup_supabase.py
 python app.py
 ```
 
-### Menjalankan Frontend (Lokal)
+Backend berjalan di `http://127.0.0.1:5000`. Cek dengan membuka `http://127.0.0.1:5000/api/v1/health`.
+
+> Alternatif tanpa skrip setup: `python -m database.migrate` lalu `python -m database.seed`.
+
+### 5. (Opsional) LLM lokal dengan Ollama
+
+Fitur Asisten AI pengisi formulir dan TanyaRT memakai LLM yang kompatibel OpenAI. Tanpa LLM, aplikasi tetap berjalan (formulir diisi manual, TanyaRT memakai jawaban basis pengetahuan).
+
+```bash
+ollama pull qwen2.5:3b-instruct
+ollama serve
+python cek_llm.py      # dari folder backend, memastikan koneksi LLM berhasil
+```
+
+### 6. (Opsional) Push notification Firebase
+
+Letakkan `firebase-service-account.json` (Firebase Console → Project settings → Service accounts → Generate new private key) di folder `backend/`, atau isi `FIREBASE_CREDENTIALS_PATH` dengan lokasinya. Berkas ini **rahasia** dan sudah diabaikan oleh `.gitignore`. Tanpa berkas ini, notifikasi tetap tampil di halaman Notifikasi aplikasi.
+
+### 7. Frontend (Flutter)
+
+Buka terminal baru (biarkan backend tetap berjalan):
+
 ```bash
 cd frontend
 flutter pub get
-flutter run
 ```
 
-### Menjalankan Stack via Docker Compose
+Pilih salah satu cara menjalankan:
+
+| Target | Perintah |
+|---|---|
+| Emulator Android (backend lokal) | `flutter run` (otomatis memakai `http://10.0.2.2:5000/api/v1`) |
+| HP Android fisik (backend lokal) | `flutter run --dart-define=API_BASE_URL=http://<IP-laptop>:5000/api/v1` (HP dan laptop di Wi-Fi yang sama) |
+| Browser (backend lokal) | `flutter run -d chrome` |
+| Memakai server produksi | `flutter run --dart-define=API_BASE_URL=https://rtconnect.caiis.ai.id/api/v1` |
+
+Membuat APK rilis:
+
 ```bash
-docker compose up --build
+flutter build apk --release --dart-define=API_BASE_URL=https://rtconnect.caiis.ai.id/api/v1
 ```
+
+### 8. Login dengan akun demo
+
+| Peran | Email | Password |
+|---|---|---|
+| Ketua RT | `rt@example.test` | `LocalTestOnly#2026` |
+| Warga | `resident@example.test` | `LocalTestOnly#2026` |
+
+PIN pengesahan surat untuk akun RT: `123456`. Akun demo hanya untuk pengembangan lokal (`SEED_DEMO_USERS=true`).
+
+### 9. Menjalankan via Docker (opsional)
+
+Satu container berisi Flutter Web + Flask API (dipakai untuk deploy Coolify):
+
+```bash
+docker build -t rtconnect .
+docker run --env-file backend/.env -e RUN_MIGRATIONS=true -p 5000:5000 rtconnect
+```
+
+Buka `http://localhost:5000`. Alternatif khusus backend: `docker compose up --build`.
+
+### Pemecahan Masalah
+
+| Gejala | Solusi |
+|---|---|
+| `ModuleNotFoundError` saat `python app.py` | venv belum aktif atau `pip install -r requirements.txt` belum dijalankan |
+| Koneksi database *timeout* | ganti port `SUPABASE_DB_URL` dari 5432 ke 6543, atau coba jaringan lain |
+| Login gagal / 404 dari emulator | pastikan backend jalan di port 5000 dan URL API sesuai tabel langkah 7 |
+| Gradle error *core library desugaring* | jalankan `flutter clean` lalu `flutter pub get`, kemudian `flutter run` lagi |
+| `INSUFFICIENT_STORAGE` saat instal ke emulator | hapus aplikasi lama di emulator atau besarkan *Internal Storage* di AVD Manager |
+| `cek_llm.py` gagal | pastikan `ollama serve` berjalan dan `LLM_BASE_URL` benar |
 
 ## System Verification
 
@@ -320,7 +440,7 @@ Jalankan rangkaian pengujian otomatis untuk memverifikasi fungsionalitas sistem:
 
 ## Aturan Kontribusi
 
-- Sumber kebenaran kebutuhan sistem adalah SRS RTConnect v1.0.
+- Sumber kebenaran kebutuhan sistem adalah SRS RTConnect v2.0.
 - Gunakan branch dengan konvensi `<tipe>/<fitur>` (contoh: `feat/pengajuan-surat`, `fix/pin-dialog`).
 - Setiap perubahan wajib lulus pengujian `flutter test`, `flutter analyze`, dan `python test_api.py`.
 - Jangan pernah menyimpan token rahasia, kunci privat, atau file `.env` ke repositori git.
