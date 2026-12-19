@@ -30,7 +30,7 @@ Warga mengajukan surat pengantar secara daring, Ketua RT mengesahkannya dengan s
 
 ---
 
-RTConnect adalah aplikasi web dan mobile untuk administrasi tingkat RT/RW. Sistem ini dikembangkan untuk warga dan pengurus **RT 032 RW 08 Griya Taman Asri, Desa Tawangsari, Kecamatan Taman, Kabupaten Sidoarjo**. Dengan RTConnect:
+RTConnect adalah aplikasi web dan mobile untuk administrasi tingkat RT/RW. Sistem ini dikembangkan untuk warga dan pengurus **RT 04 RW 09 Perumahan Gunungsari Indah, Kecamatan Karang Pilang, Kota Surabaya**. Dengan RTConnect:
 
 - **warga mengajukan surat pengantar** secara daring, dengan data diri terisi otomatis dari profil akun;
 - **Generative AI menyusun draf surat** formal dan membantu pengisian otomatis data pemohon;
